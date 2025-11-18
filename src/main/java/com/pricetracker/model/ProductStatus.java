@@ -6,7 +6,7 @@ package com.pricetracker.model;
 public enum ProductStatus {
     
     /**
-     * Product is actively being tracked.
+     * Product is being actively tracked.
      */
     ACTIVE,
     
@@ -16,13 +16,12 @@ public enum ProductStatus {
     PAUSED,
     
     /**
-     * Product is no longer available on the source site.
+     * Product is no longer available on the source.
      */
     UNAVAILABLE,
     
     /**
-     * Scraping failed multiple times.
+     * Error occurred while scraping the product.
      */
     ERROR
 }
-

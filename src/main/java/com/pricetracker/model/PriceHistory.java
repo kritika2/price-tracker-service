@@ -9,12 +9,12 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
- * Entity representing a price snapshot at a point in time.
+ * Entity representing a historical price record for a tracked product.
  */
 @Entity
 @Table(name = "price_history", indexes = {
-    @Index(name = "idx_price_history_product", columnList = "product_id"),
-    @Index(name = "idx_price_history_recorded_at", columnList = "recordedAt")
+    @Index(name = "idx_price_product", columnList = "product_id"),
+    @Index(name = "idx_price_recorded_at", columnList = "recordedAt")
 })
 @Getter
 @Setter
@@ -29,29 +29,31 @@ public class PriceHistory {
     private UUID id;
 
     /**
-     * Associated product.
+     * The tracked product this record belongs to.
      */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "product_id", nullable = false)
-    private Product product;
+    private TrackedProduct product;
 
     /**
-     * Price at this point in time.
+     * Price at the time of recording.
      */
     @Column(name = "price", nullable = false, precision = 19, scale = 4)
     private BigDecimal price;
 
     /**
-     * Original price at this point.
+     * Currency code (e.g., INR, USD).
      */
-    @Column(name = "original_price", precision = 19, scale = 4)
-    private BigDecimal originalPrice;
+    @Column(name = "currency", length = 3)
+    @Builder.Default
+    private String currency = "INR";
 
     /**
-     * Whether product was in stock.
+     * Whether the product was in stock.
      */
     @Column(name = "in_stock")
-    private Boolean inStock;
+    @Builder.Default
+    private Boolean inStock = true;
 
     /**
      * When this price was recorded.
@@ -61,14 +63,13 @@ public class PriceHistory {
     private LocalDateTime recordedAt;
 
     /**
-     * Creates a price history record from current product state.
+     * Creates a price history record for a product.
      */
-    public static PriceHistory fromProduct(Product product) {
+    public static PriceHistory create(TrackedProduct product, BigDecimal price, boolean inStock) {
         return PriceHistory.builder()
                 .product(product)
-                .price(product.getCurrentPrice())
-                .originalPrice(product.getOriginalPrice())
-                .inStock(product.getInStock())
+                .price(price)
+                .inStock(inStock)
                 .build();
     }
 }
