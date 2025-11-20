@@ -10,7 +10,6 @@ import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -20,46 +19,34 @@ import java.util.UUID;
 public interface PriceHistoryRepository extends JpaRepository<PriceHistory, UUID> {
 
     /**
-     * Finds price history for a product.
+     * Finds price history for a product ordered by date descending.
      */
     Page<PriceHistory> findByProductIdOrderByRecordedAtDesc(UUID productId, Pageable pageable);
 
     /**
-     * Finds price history for a product within date range.
+     * Finds price history for a product within a date range.
      */
-    List<PriceHistory> findByProductIdAndRecordedAtBetweenOrderByRecordedAtAsc(
-            UUID productId, LocalDateTime start, LocalDateTime end);
+    @Query("SELECT ph FROM PriceHistory ph WHERE ph.product.id = :productId " +
+           "AND ph.recordedAt BETWEEN :startDate AND :endDate ORDER BY ph.recordedAt DESC")
+    List<PriceHistory> findByProductIdAndDateRange(
+            @Param("productId") UUID productId,
+            @Param("startDate") LocalDateTime startDate,
+            @Param("endDate") LocalDateTime endDate);
 
     /**
-     * Gets the latest price record for a product.
+     * Finds the latest price record for a product.
      */
-    Optional<PriceHistory> findFirstByProductIdOrderByRecordedAtDesc(UUID productId);
+    @Query("SELECT ph FROM PriceHistory ph WHERE ph.product.id = :productId " +
+           "ORDER BY ph.recordedAt DESC LIMIT 1")
+    PriceHistory findLatestByProductId(@Param("productId") UUID productId);
 
     /**
-     * Gets the lowest price for a product.
+     * Deletes all price history for a product.
      */
-    @Query("SELECT MIN(ph.price) FROM PriceHistory ph WHERE ph.product.id = :productId")
-    Optional<java.math.BigDecimal> findLowestPrice(@Param("productId") UUID productId);
-
-    /**
-     * Gets the highest price for a product.
-     */
-    @Query("SELECT MAX(ph.price) FROM PriceHistory ph WHERE ph.product.id = :productId")
-    Optional<java.math.BigDecimal> findHighestPrice(@Param("productId") UUID productId);
-
-    /**
-     * Gets the average price for a product.
-     */
-    @Query("SELECT AVG(ph.price) FROM PriceHistory ph WHERE ph.product.id = :productId")
-    Optional<Double> findAveragePrice(@Param("productId") UUID productId);
+    void deleteByProductId(UUID productId);
 
     /**
      * Counts price records for a product.
      */
     long countByProductId(UUID productId);
-
-    /**
-     * Deletes old price history records.
-     */
-    void deleteByRecordedAtBefore(LocalDateTime before);
 }
