@@ -6,38 +6,31 @@ package com.pricetracker.scraper;
 public class ScrapingException extends RuntimeException {
 
     private final String url;
-    private final int statusCode;
+    private final String reason;
 
     public ScrapingException(String message) {
         super(message);
         this.url = null;
-        this.statusCode = 0;
+        this.reason = message;
     }
 
-    public ScrapingException(String message, Throwable cause) {
-        super(message, cause);
-        this.url = null;
-        this.statusCode = 0;
-    }
-
-    public ScrapingException(String url, int statusCode, String message) {
-        super(message);
+    public ScrapingException(String url, String reason) {
+        super("Failed to scrape " + url + ": " + reason);
         this.url = url;
-        this.statusCode = statusCode;
+        this.reason = reason;
     }
 
-    public ScrapingException(String url, String message, Throwable cause) {
-        super(message, cause);
+    public ScrapingException(String url, String reason, Throwable cause) {
+        super("Failed to scrape " + url + ": " + reason, cause);
         this.url = url;
-        this.statusCode = 0;
+        this.reason = reason;
     }
 
     public String getUrl() {
         return url;
     }
 
-    public int getStatusCode() {
-        return statusCode;
+    public String getReason() {
+        return reason;
     }
 }
-

@@ -1,6 +1,6 @@
 package com.pricetracker.scraper;
 
-import com.pricetracker.model.ProductSource;
+import com.pricetracker.model.Platform;
 
 /**
  * Interface for web scrapers.
@@ -8,25 +8,21 @@ import com.pricetracker.model.ProductSource;
 public interface WebScraper {
 
     /**
-     * Scrapes product data from URL.
-     * 
-     * @param url the product URL
+     * Scrapes product data from the given URL.
+     *
+     * @param url the product page URL
      * @return scraped product data
      * @throws ScrapingException if scraping fails
      */
-    ScrapedProduct scrape(String url) throws ScrapingException;
+    ScrapedProductData scrape(String url) throws ScrapingException;
 
     /**
-     * Checks if this scraper supports the given URL.
-     * 
-     * @param url the URL to check
-     * @return true if supported
+     * Returns the platform this scraper supports.
      */
-    boolean supports(String url);
+    Platform getSupportedPlatform();
 
     /**
-     * Gets the product source this scraper handles.
+     * Checks if this scraper can handle the given URL.
      */
-    ProductSource getSource();
+    boolean canHandle(String url);
 }
-

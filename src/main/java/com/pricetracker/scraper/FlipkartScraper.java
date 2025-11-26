@@ -1,17 +1,17 @@
 package com.pricetracker.scraper;
 
-import com.pricetracker.model.ProductSource;
+import com.pricetracker.config.ScraperConfig;
+import com.pricetracker.model.Platform;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
-import java.util.List;
-import java.util.Random;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Web scraper for Flipkart product pages.
@@ -20,131 +20,173 @@ import java.util.Random;
 public class FlipkartScraper implements WebScraper {
 
     private static final Logger log = LoggerFactory.getLogger(FlipkartScraper.class);
-
-    @Value("${app.scraper.timeout:10000}")
-    private int timeout;
-
-    private final List<String> userAgents = List.of(
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:121.0) Gecko/20100101 Firefox/121.0"
+    
+    private static final Pattern FLIPKART_URL_PATTERN = Pattern.compile(
+            "^https?://(www\\.)?flipkart\\.com/.*$"
     );
+    
+    private static final Pattern PRICE_PATTERN = Pattern.compile("[\\d,]+");
 
-    private final Random random = new Random();
+    private final ScraperConfig config;
+
+    public FlipkartScraper(ScraperConfig config) {
+        this.config = config;
+    }
 
     @Override
-    public ScrapedProduct scrape(String url) throws ScrapingException {
-        log.info("Scraping Flipkart URL: {}", url);
-
+    public ScrapedProductData scrape(String url) throws ScrapingException {
+        log.info("Scraping Flipkart product: {}", url);
+        
         try {
+            Thread.sleep(config.getRequestDelayMs());
+            
             Document doc = Jsoup.connect(url)
-                    .userAgent(getRandomUserAgent())
-                    .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                    .header("Accept-Language", "en-US,en;q=0.5")
-                    .timeout(timeout)
+                    .userAgent(config.getRandomUserAgent())
+                    .header("Accept-Language", "en-US,en;q=0.9")
+                    .header("Accept", "text/html,application/xhtml+xml")
+                    .timeout(config.getTimeoutMs())
                     .get();
 
-            return parseProduct(doc);
-
+            return extractProductData(doc, url);
+            
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ScrapingException(url, "Interrupted during scraping", e);
         } catch (Exception e) {
             log.error("Failed to scrape Flipkart URL: {}", url, e);
-            throw new ScrapingException(url, "Failed to scrape Flipkart: " + e.getMessage(), e);
+            throw new ScrapingException(url, e.getMessage(), e);
         }
     }
 
-    private ScrapedProduct parseProduct(Document doc) {
-        ScrapedProduct.ScrapedProductBuilder builder = ScrapedProduct.builder();
-
-        // Product name
-        Element titleElement = doc.selectFirst("span.B_NuCI, h1.yhB1nd");
-        if (titleElement != null) {
-            builder.name(titleElement.text().trim());
+    private ScrapedProductData extractProductData(Document doc, String url) {
+        // Extract product name
+        String name = extractProductName(doc);
+        if (name == null || name.isEmpty()) {
+            throw new ScrapingException(url, "Could not find product name");
         }
 
-        // Current price
-        BigDecimal price = extractPrice(doc,
-                "div._30jeq3._16Jk6d",
-                "div._30jeq3"
-        );
-        builder.currentPrice(price);
-
-        // Original price
-        BigDecimal originalPrice = extractPrice(doc,
-                "div._3I9_wc._2p6lqe",
-                "div._3I9_wc"
-        );
-        builder.originalPrice(originalPrice);
-
-        // Currency
-        builder.currency("INR");
-
-        // Image
-        Element imageElement = doc.selectFirst("img._396cs4, img._2r_T1I");
-        if (imageElement != null) {
-            builder.imageUrl(imageElement.attr("src"));
+        // Extract price
+        BigDecimal price = extractPrice(doc);
+        if (price == null) {
+            throw new ScrapingException(url, "Could not find product price");
         }
 
-        // Rating
-        Element ratingElement = doc.selectFirst("div._3LWZlK");
-        if (ratingElement != null) {
-            try {
-                builder.rating(Double.parseDouble(ratingElement.text()));
-            } catch (Exception ignored) {}
-        }
+        // Extract image
+        String imageUrl = extractImageUrl(doc);
 
-        // Review count
-        Element reviewElement = doc.selectFirst("span._2_R_DZ");
-        if (reviewElement != null) {
-            try {
-                String reviewText = reviewElement.text();
-                // Extract number from "X Ratings & Y Reviews"
-                String[] parts = reviewText.split("&");
-                if (parts.length > 1) {
-                    String reviews = parts[1].replaceAll("[^0-9]", "");
-                    builder.reviewCount(Integer.parseInt(reviews));
-                }
-            } catch (Exception ignored) {}
-        }
+        // Check stock status
+        boolean inStock = checkInStock(doc);
 
-        // Stock status
-        Element stockElement = doc.selectFirst("div._16FRp0");
-        builder.inStock(stockElement == null); // If out of stock message exists, not in stock
+        // Extract rating
+        Double rating = extractRating(doc);
 
-        return builder.build();
+        log.info("Scraped product: {} - Price: {}", name, price);
+
+        return ScrapedProductData.builder()
+                .name(name)
+                .price(price)
+                .imageUrl(imageUrl)
+                .inStock(inStock)
+                .rating(rating)
+                .currency("INR")
+                .build();
     }
 
-    private BigDecimal extractPrice(Document doc, String... selectors) {
+    private String extractProductName(Document doc) {
+        String[] selectors = {
+            "span.B_NuCI",
+            "h1.yhB1nd span",
+            ".G6XhRU"
+        };
+
         for (String selector : selectors) {
             Element element = doc.selectFirst(selector);
             if (element != null) {
-                try {
-                    String priceText = element.text()
-                            .replaceAll("[^0-9.,]", "")
-                            .replace(",", "");
-                    if (!priceText.isEmpty()) {
-                        return new BigDecimal(priceText);
-                    }
-                } catch (Exception ignored) {}
+                String text = element.text().trim();
+                if (!text.isEmpty()) {
+                    return text;
+                }
             }
         }
         return null;
     }
 
-    private String getRandomUserAgent() {
-        if (userAgents == null || userAgents.isEmpty()) {
-            return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
+    private BigDecimal extractPrice(Document doc) {
+        String[] selectors = {
+            "div._30jeq3._16Jk6d",
+            "div._30jeq3",
+            "div._1vC4OE._3qQ9m1"
+        };
+
+        for (String selector : selectors) {
+            Element element = doc.selectFirst(selector);
+            if (element != null) {
+                String priceText = element.text().trim();
+                BigDecimal price = parsePrice(priceText);
+                if (price != null && price.compareTo(BigDecimal.ZERO) > 0) {
+                    return price;
+                }
+            }
         }
-        return userAgents.get(random.nextInt(userAgents.size()));
+        return null;
+    }
+
+    private BigDecimal parsePrice(String priceText) {
+        try {
+            Matcher matcher = PRICE_PATTERN.matcher(priceText);
+            if (matcher.find()) {
+                String numericPrice = matcher.group().replace(",", "");
+                return new BigDecimal(numericPrice);
+            }
+        } catch (Exception e) {
+            log.debug("Could not parse price: {}", priceText);
+        }
+        return null;
+    }
+
+    private String extractImageUrl(Document doc) {
+        String[] selectors = {
+            "img._396cs4._2amPTt._3qGmMb",
+            "img._396cs4",
+            "div._3kidJX img"
+        };
+
+        for (String selector : selectors) {
+            Element element = doc.selectFirst(selector);
+            if (element != null) {
+                String src = element.attr("src");
+                if (src != null && !src.isEmpty()) {
+                    return src;
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean checkInStock(Document doc) {
+        Element outOfStock = doc.selectFirst("div._16FRp0");
+        return outOfStock == null;
+    }
+
+    private Double extractRating(Document doc) {
+        Element ratingElement = doc.selectFirst("div._3LWZlK");
+        if (ratingElement != null) {
+            try {
+                return Double.parseDouble(ratingElement.text().trim());
+            } catch (Exception e) {
+                log.debug("Could not parse rating");
+            }
+        }
+        return null;
     }
 
     @Override
-    public boolean supports(String url) {
-        return url != null && url.contains("flipkart.com");
+    public Platform getSupportedPlatform() {
+        return Platform.FLIPKART;
     }
 
     @Override
-    public ProductSource getSource() {
-        return ProductSource.FLIPKART;
+    public boolean canHandle(String url) {
+        return url != null && FLIPKART_URL_PATTERN.matcher(url).matches();
     }
 }
-
