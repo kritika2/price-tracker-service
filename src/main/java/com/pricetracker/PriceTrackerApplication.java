@@ -8,9 +8,9 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  * Main entry point for the Price Tracker Service.
  * 
  * This application provides:
- * - Product tracking from e-commerce websites
- * - Price history monitoring
- * - Scheduled price checks
+ * - Web scraping for e-commerce product prices
+ * - Price history tracking and monitoring
+ * - Scheduled price updates
  * - Price drop alerts
  * 
  * @author Kritika Jain
